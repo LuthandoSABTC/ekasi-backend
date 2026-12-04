@@ -503,6 +503,50 @@ app.get("/public/alumni", async (req, res) => {
   } catch (e) { res.status(500).json({ error: "Unavailable" }); }
 });
 
+// Public ledger for "The Ekasi Ledger" page (no login): programme totals and weekly
+// class-session counts only — no names, ids, wallets or per-person amounts.
+app.get("/public/ledger", async (req, res) => {
+  try {
+    const [students, att, staff, staffAtt, pg] = await Promise.all([
+      supabase("GET", "students", null, "?select=status,graduated,paid"),
+      supabase("GET", "attendance", null, "?select=date&present=eq.true"),
+      supabase("GET", "staff", null, "?select=paid"),
+      supabase("GET", "staff_attendance", null, "?select=hours"),
+      supabase("GET", "postgrad_students", null, "?select=status")
+    ]);
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Johannesburg", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+    const monday = d => { const x = new Date(d + "T00:00:00Z"); x.setUTCDate(x.getUTCDate() - ((x.getUTCDay() + 6) % 7)); return x.toISOString().slice(0, 10); };
+    const thisMonday = monday(today);
+    const dates = att.map(a => String(a.date).slice(0, 10)).sort();
+    const counts = {};
+    dates.forEach(d => { const w = monday(d); counts[w] = (counts[w] || 0) + 1; });
+    // Every complete week from the first class to last week, empty weeks (holidays) included as 0.
+    const weeks = [];
+    if (dates.length) {
+      for (let w = monday(dates[0]); w < thisMonday; ) {
+        weeks.push([w, counts[w] || 0]);
+        const n = new Date(w + "T00:00:00Z"); n.setUTCDate(n.getUTCDate() + 7); w = n.toISOString().slice(0, 10);
+      }
+    }
+    const sum = (rows, k) => rows.reduce((t, r) => t + (Number(r[k]) || 0), 0);
+    res.set("Cache-Control", "no-store");
+    res.json({
+      asOf: today,
+      since: dates[0] || null,
+      paidSats: sum(students, "paid") + sum(staff, "paid"),
+      enrolled: students.length,
+      active: students.filter(s => !s.status || s.status === "active").length,
+      graduated: students.filter(s => s.graduated).length,
+      postgrad: pg.filter(s => !s.status || s.status === "active").length,
+      sessions: dates.length,
+      classDays: new Set(dates).size,
+      staff: staff.length,
+      staffHours: Math.round(sum(staffAtt, "hours")),
+      weeks
+    });
+  } catch (e) { res.status(500).json({ error: "Unavailable" }); }
+});
+
 // ═══════════════════════════════════════════════════════════════
 // PUBLIC ALUMNI ENDPOINT — new self-contained addition to server.js
 // Only exposes safe, public info — no Lightning addresses, no payments.
