@@ -261,6 +261,21 @@ app.get("/", (req, res) => res.json({ status: "Bitcoin Ekasi Backend Running ⚡
 const ADMIN_ONLY = auth.requireAuth("admin");
 const ANY_LOGIN = auth.requireAuth("admin", "teacher");
 
+// ── Staff week = 7 days ending on the Friday of the reporting week (Sat → Fri) ──
+// Staff can log hours on Saturday & Sunday too. Weekend hours fall after the
+// Friday recap/bonus, so they count towards the NEXT Friday's week — each hour
+// is counted exactly once. (Student weeks are unchanged.)
+function staffWeekDates(weekDates) {
+  const end = new Date(weekDates[weekDates.length - 1] + "T00:00:00Z");
+  const out = [];
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date(end);
+    d.setUTCDate(d.getUTCDate() - i);
+    out.push(d.toISOString().split("T")[0]);
+  }
+  return out;
+}
+
 // ── Staff wallet balances (admin only, read-only Blink keys, with consent) ──
 require("./staff-wallets")(app, { supabase, ADMIN_ONLY, fetch });
 
@@ -922,7 +937,7 @@ app.get("/weekly-recap.svg", async (req, res) => {
     let staffWeekHours = 0;
     let topStaff = null;
     staffRaw.forEach(s => {
-      const hrs = staffAttRaw.filter(a => a.staff_id === s.id && weekDates.includes(a.date)).reduce((sum, a) => sum + parseFloat(a.hours || 0), 0);
+      const hrs = staffAttRaw.filter(a => a.staff_id === s.id && staffWeekDates(weekDates).includes(a.date)).reduce((sum, a) => sum + parseFloat(a.hours || 0), 0);
       staffWeekHours += hrs;
       if (hrs > 0 && (!topStaff || hrs > topStaff.hours)) topStaff = { name: s.name, hours: hrs };
     });
@@ -1204,7 +1219,7 @@ async function postWeeklyRecapToWhatsApp() {
     let staffWeekHours = 0;
     const staffEarnings = [];
     staffRaw.forEach(s => {
-      const hrs = staffAttRaw.filter(a => a.staff_id === s.id && weekDates.includes(a.date)).reduce((sum, a) => sum + parseFloat(a.hours || 0), 0);
+      const hrs = staffAttRaw.filter(a => a.staff_id === s.id && staffWeekDates(weekDates).includes(a.date)).reduce((sum, a) => sum + parseFloat(a.hours || 0), 0);
       staffWeekHours += hrs;
       staffEarnings.push({ name: s.name, hours: hrs, sats: Math.round(hrs * STAFF_SATS_PER_HOUR) });
     });
@@ -1341,7 +1356,7 @@ async function grantWeeklyStaffBonus() {
     }
  
     const staffHours = staffRaw.map(s => {
-      const hours = staffAttRaw.filter(a => a.staff_id === s.id && weekDates.includes(a.date)).reduce((sum, a) => sum + parseFloat(a.hours || 0), 0);
+      const hours = staffAttRaw.filter(a => a.staff_id === s.id && staffWeekDates(weekDates).includes(a.date)).reduce((sum, a) => sum + parseFloat(a.hours || 0), 0);
       return { id: s.id, name: s.name, hours, whatsappNumber: s.whatsapp_number, callmebotApikey: s.callmebot_apikey, telegramChatId: s.telegram_chat_id, currentBonus: s.bonus || 0 };
     });
  
@@ -1473,7 +1488,7 @@ async function sendWeeklySummary() {
     let staffWeekHours = 0;
     let topStaff = null; // { name, hours }
     staffRaw.forEach(s => {
-      const hrs = staffAttRaw.filter(a => a.staff_id === s.id && weekDates.includes(a.date)).reduce((sum, a) => sum + parseFloat(a.hours || 0), 0);
+      const hrs = staffAttRaw.filter(a => a.staff_id === s.id && staffWeekDates(weekDates).includes(a.date)).reduce((sum, a) => sum + parseFloat(a.hours || 0), 0);
       staffWeekHours += hrs;
       if (hrs > 0 && (!topStaff || hrs > topStaff.hours)) {
         topStaff = { name: s.name, hours: hrs };
